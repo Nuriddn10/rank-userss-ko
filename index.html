@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Рейтинг Тестов</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(to bottom right, #e0e7ff, #f3e8ff);
+            color: #1f2937;
+        }
+
+        .container {
+            max-width: 768px;
+            margin: auto;
+            padding: 2rem;
+            background-color: #ffffff;
+            border-radius: 2rem;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+            animation: fadeIn 1s ease-in-out;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .message-box {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 1rem 2rem;
+            border-radius: 0.5rem;
+            color: white;
+            z-index: 1000;
+            opacity: 0;
+            transition: opacity 0.5s ease-in-out;
+            font-weight: 500;
+        }
+
+        .message-box.show {
+            opacity: 1;
+        }
+
+        .bg-custom-gradient {
+            background: linear-gradient(to right, #6366f1, #8b5cf6);
+        }
+
+        .hover\:bg-custom-gradient:hover {
+            background: linear-gradient(to right, #4f46e5, #7c3aed);
+        }
+
+        .shadow-custom {
+            box-shadow: 0 10px 20px -5px rgba(99, 102, 241, 0.4);
+        }
+    </style>
+</head>
+
+<body class="flex items-center justify-center min-h-screen">
+
+    <!-- Message Box for notifications -->
+    <div id="message-box" class="message-box"></div>
+
+    <div class="container space-y-8">
+        <h1 class="text-4xl font-extrabold text-center text-gray-900 leading-tight">
+            🏆 Рейтинг Тестов
+        </h1>
+        <p class="text-center text-gray-500">
+            Введите ваше имя и проверьте свои знания английского языка, чтобы попасть в топ!
+        </p>
+
+        <div id="auth-status" class="text-center text-sm text-gray-400">
+            Подключение...
+        </div>
+
+        <div id="test-container" class="mt-4 hidden">
+            <h2 class="text-2xl font-semibold text-center mb-6" id="question-text"></h2>
+            <div id="options-container" class="flex flex-col space-y-4"></div>
+        </div>
+        <div id="main-controls">
+            <div class="flex flex-col md:flex-row items-center justify-center space-y-4 md:space-y-0 md:space-x-4">
+                <input id="nameInput" type="text" placeholder="Введите ваше имя"
+                    class="w-full md:w-auto p-4 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-purple-300 transition-all shadow-sm">
+                <button id="learnBtn"
+                    class="w-full md:w-auto px-8 py-4 bg-custom-gradient text-white font-bold rounded-xl shadow-lg hover:shadow-xl transition-all hover:bg-custom-gradient shadow-custom">
+                    Пройти тест
+                </button>
+                <button id="resetBtn"
+                    class="w-full md:w-auto px-8 py-4 bg-gray-500 text-white font-bold rounded-xl shadow-lg hover:bg-gray-600 transition-colors">
+                    Сбросить очки
+                </button>
+            </div>
+        </div>
+
+        <div class="mt-10">
+            <h3 class="text-2xl font-bold text-gray-700 mb-4 text-center">🏆 Топ Лидерборд</h3>
+            <div id="leaderboard" class="bg-gray-50 p-6 rounded-2xl shadow-inner">
+                <p class="text-center text-gray-500">Загрузка рейтинга...</p>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Firebase global variables
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db, auth, userId;
+        const app = initializeApp(firebaseConfig);
+        const leaderboardRef = collection(getFirestore(app), 'artifacts', appId, 'public', 'data', 'leaderboard');
+
+        const nameInput = document.getElementById('nameInput');
+        const learnBtn = document.getElementById('learnBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const board = document.getElementById('leaderboard');
+        const authStatus = document.getElementById('auth-status');
+        const messageBox = document.getElementById('message-box');
+        const testContainer = document.getElementById('test-container');
+        const mainControls = document.getElementById('main-controls');
+        const questionText = document.getElementById('question-text');
+        const optionsContainer = document.getElementById('options-container');
+
+        const questions = [
+            { question: "What is the capital of France?", options: ["Berlin", "Madrid", "Paris", "Rome"], answer: "Paris" },
+            { question: "Which planet is known as the Red Planet?", options: ["Earth", "Mars", "Jupiter", "Venus"], answer: "Mars" },
+            { question: "What is the largest ocean on Earth?", options: ["Atlantic Ocean", "Indian Ocean", "Arctic Ocean", "Pacific Ocean"], answer: "Pacific Ocean" },
+            { question: "What is the square root of 64?", options: ["6", "7", "8", "9"], answer: "8" },
+            { question: "Which country is the largest by area?", options: ["Canada", "China", "Russia", "USA"], answer: "Russia" },
+            { question: "What is the boiling point of water in Celsius?", options: ["90°C", "100°C", "110°C", "0°C"], answer: "100°C" },
+            { question: "Who wrote 'Romeo and Juliet'?", options: ["Charles Dickens", "William Shakespeare", "Jane Austen", "Mark Twain"], answer: "William Shakespeare" },
+            { question: "What is the chemical symbol for gold?", options: ["Au", "Ag", "Fe", "Pb"], answer: "Au" },
+            { question: "What is the main ingredient of guacamole?", options: ["Tomato", "Avocado", "Onion", "Lime"], answer: "Avocado" },
+            { question: "How many continents are there?", options: ["5", "6", "7", "8"], answer: "7" }
+        ];
+
+        let currentQuestion = null;
+
+        // Helper function to show a temporary message
+        function showMessage(text, isError = false) {
+            messageBox.textContent = text;
+            messageBox.className = `message-box show ${isError ? 'bg-red-500' : 'bg-green-500'}`;
+            setTimeout(() => {
+                messageBox.className = 'message-box';
+            }, 3000);
+        }
+
+        // Initialize Firebase Auth and Firestore
+        async function initializeFirebase() {
+            try {
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        authStatus.textContent = 'Подключено. ID пользователя: ' + userId;
+                        showMessage('Успешное подключение к серверу!', false);
+
+                        onSnapshot(leaderboardRef, (snapshot) => {
+                            const leaderboard = [];
+                            snapshot.forEach((doc) => {
+                                leaderboard.push(doc.data());
+                            });
+                            renderLeaderboard(leaderboard);
+                        }, (error) => {
+                            console.error("Error listening to leaderboard:", error);
+                            showMessage('Ошибка загрузки рейтинга', true);
+                        });
+                    } else {
+                        userId = null;
+                        authStatus.textContent = 'Отключено. Не удалось войти.';
+                        showMessage('Не удалось подключиться к серверу', true);
+                    }
+                });
+            } catch (error) {
+                console.error("Firebase initialization failed:", error);
+                showMessage('Ошибка инициализации Firebase', true);
+            }
+        }
+
+        // Renders the leaderboard list
+        function renderLeaderboard(list) {
+            list.sort((a, b) => b.score - a.score);
+            let html = '<ol class="space-y-4">';
+            list.forEach((u, index) => {
+                const isMe = (u.id === userId);
+                const userName = u.name;
+                const userScore = u.score || 0;
+
+                const rankColor = index === 0 ? 'text-yellow-500' : index === 1 ? 'text-gray-400' : index === 2 ? 'text-amber-700' : 'text-gray-500';
+
+                html += `
+                    <li class="p-4 bg-white rounded-xl shadow-md flex items-center justify-between transition-transform transform hover:scale-105 ${isMe ? 'border-2 border-blue-500' : ''}">
+                        <div class="flex items-center space-x-4">
+                            <span class="text-2xl font-black ${rankColor}">#${index + 1}</span>
+                            <div>
+                                <span class="font-bold text-lg text-gray-800">${userName}</span>
+                                <br>
+                                <span class="text-sm text-gray-500">ID: ${u.id.substring(0, 8)}...</span>
+                            </div>
+                        </div>
+                        <span class="text-2xl font-extrabold text-gray-600">${userScore}</span>
+                    </li>
+                `;
+            });
+            html += '</ol>';
+            if (list.length === 0) {
+                board.innerHTML = '<p class="text-center text-gray-500">Пока нет участников.</p>';
+            } else {
+                board.innerHTML = html;
+            }
+        }
+
+        // Function to update user's score in Firestore
+        async function updateScore(scoreChange) {
+            if (!userId) {
+                showMessage('Пожалуйста, подождите, пока приложение подключится', true);
+                return;
+            }
+
+            const name = (nameInput.value || '').trim();
+            if (!name) {
+                showMessage('Пожалуйста, введите ваше имя', true);
+                return;
+            }
+
+            const userDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', userId);
+
+            try {
+                const docSnap = await getDoc(userDocRef);
+                const currentScore = docSnap.exists() ? docSnap.data().score : 0;
+
+                const newScore = Math.max(0, currentScore + scoreChange);
+
+                await setDoc(userDocRef, {
+                    id: userId,
+                    name: name,
+                    score: newScore
+                }, { merge: true });
+
+                showMessage('Результат обновлен!', false);
+            } catch (error) {
+                console.error("Error updating score:", error);
+                showMessage('Ошибка при обновлении результата', true);
+            }
+        }
+
+        function showTest() {
+            mainControls.style.display = 'none';
+            testContainer.style.display = 'block';
+
+            const randomIndex = Math.floor(Math.random() * questions.length);
+            currentQuestion = questions[randomIndex];
+
+            questionText.textContent = currentQuestion.question;
+            optionsContainer.innerHTML = '';
+            currentQuestion.options.forEach(option => {
+                const button = document.createElement('button');
+                button.textContent = option;
+                button.className = 'w-full px-6 py-3 bg-gray-200 text-gray-800 rounded-xl font-medium hover:bg-gray-300 transition-colors shadow-sm';
+                button.addEventListener('click', () => handleAnswer(option));
+                optionsContainer.appendChild(button);
+            });
+        }
+
+        function handleAnswer(selectedOption) {
+            if (selectedOption === currentQuestion.answer) {
+                updateScore(1);
+                showMessage('Правильно!', false);
+            } else {
+                showMessage(`Неправильно. Правильный ответ: ${currentQuestion.answer}`, true);
+            }
+            hideTest();
+        }
+
+        function hideTest() {
+            testContainer.style.display = 'none';
+            mainControls.style.display = 'block';
+        }
+
+        // Event listeners
+        learnBtn.addEventListener('click', () => {
+            const name = (nameInput.value || '').trim();
+            if (!name) {
+                showMessage('Пожалуйста, введите ваше имя', true);
+                return;
+            }
+            showTest();
+        });
+
+        resetBtn.addEventListener('click', () => {
+            updateScore(0);
+        });
+
+        // Start initialization
+        initializeFirebase();
+
+    </script>
+</body>
+
+</html>
